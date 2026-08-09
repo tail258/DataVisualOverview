@@ -3,6 +3,13 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $root ".venv\Scripts\python.exe"
 $frontend = Join-Path $root "frontend"
+$localNoProxy = "127.0.0.1,localhost"
+if ([string]::IsNullOrWhiteSpace($env:NO_PROXY)) {
+    $env:NO_PROXY = $localNoProxy
+}
+elseif (-not $env:NO_PROXY.Contains("127.0.0.1")) {
+    $env:NO_PROXY = $env:NO_PROXY + "," + $localNoProxy
+}
 
 function Invoke-CheckedStep {
     param(
@@ -51,6 +58,15 @@ $requiredFiles = @(
     "demo\sales-trend\ai-input.md",
     "demo\sales-trend\code.py",
     "demo\sales-trend\parameters.json",
+    "demo\urban-night-pulse\data.csv",
+    "demo\urban-night-pulse\metadata.json",
+    "demo\urban-night-pulse\code.py",
+    "demo\urban-night-pulse\parameters.json",
+    "demo\coastal-ecology\data.csv",
+    "demo\coastal-ecology\metadata.json",
+    "demo\coastal-ecology\code.py",
+    "demo\coastal-ecology\parameters.json",
+    "scripts\generate_showcase_data.py",
     "docs\assets\home.png",
     "docs\assets\workspace.png",
     "submission\demo-fallback.webm",

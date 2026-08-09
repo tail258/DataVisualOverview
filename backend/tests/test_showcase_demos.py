@@ -66,12 +66,10 @@ def test_generated_showcase_data_is_deterministic(tmp_path: Path):
     generator.generate_all(second)
 
     for demo_name in ("urban-night-pulse", "coastal-ecology"):
-        assert (first / demo_name / "data.csv").read_bytes() == (
-            second / demo_name / "data.csv"
-        ).read_bytes()
-        assert (first / demo_name / "metadata.json").read_bytes() == (
-            second / demo_name / "metadata.json"
-        ).read_bytes()
+        for file_name in ("data.csv", "metadata.json", "code.py", "parameters.json"):
+            assert (first / demo_name / file_name).read_bytes() == (
+                second / demo_name / file_name
+            ).read_bytes()
 
 
 def test_generated_city_data_contract(tmp_path: Path):
@@ -165,6 +163,7 @@ def test_coastal_template_renders_and_responds_to_parameters():
     assert first.html is not None
     assert "plotly" in first.html.lower()
     assert "\\u865a\\u6784\\u5408\\u6210\\u6570\\u636e" in first.html
+    assert "\\u9ad8\\u98ce\\u9669\\u89c2\\u6d4b\\u70b9 0" not in first.html
     assert changed.error is None
     assert changed.html is not None
     assert first.html != changed.html

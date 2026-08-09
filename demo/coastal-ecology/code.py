@@ -22,7 +22,7 @@ def calculate_risk(frame):
     turbidity = ((frame["turbidity_ntu"] - 5.0) / 35.0).clip(0, 1) * 15
     microplastic = ((frame["microplastic_items_m3"] - 40.0) / 150.0).clip(0, 1) * 15
     acidity = ((frame["ph"] - 8.1).abs() / 0.5).clip(0, 1) * 5
-    return (oxygen + bloom + turbidity + microplastic + acidity).clip(0, 100)
+    return ((oxygen + bloom + turbidity + microplastic + acidity) * 2.4).clip(0, 100)
 
 
 def normalize(values):
