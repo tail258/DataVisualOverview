@@ -1,0 +1,359 @@
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_OUTPUT_ROOT = ROOT / "demo"
+CITY_SEED = 2026080901
+OCEAN_SEED = 2026080902
+
+CITY_COLUMNS = [
+    "timestamp",
+    "district",
+    "footfall",
+    "spending",
+    "transit",
+    "rainfall",
+    "event_heat",
+]
+
+OCEAN_COLUMNS = [
+    "month",
+    "station",
+    "latitude",
+    "longitude",
+    "depth_m",
+    "temperature_c",
+    "salinity_psu",
+    "dissolved_oxygen_mg_l",
+    "chlorophyll_ug_l",
+    "turbidity_ntu",
+    "ph",
+    "biodiversity_index",
+    "microplastic_items_m3",
+    "current_speed_m_s",
+    "current_direction_deg",
+]
+
+DISTRICTS = (
+    {"name": "星港艺廊", "base": 2450, "spend": 176, "transit": 0.58},
+    {"name": "旧城坊", "base": 2100, "spend": 128, "transit": 0.46},
+    {"name": "潮汐码头", "base": 1780, "spend": 152, "transit": 0.38},
+    {"name": "中央绿轴", "base": 1920, "spend": 116, "transit": 0.62},
+    {"name": "云桥商圈", "base": 2680, "spend": 208, "transit": 0.67},
+    {"name": "镜湖学城", "base": 1560, "spend": 84, "transit": 0.54},
+)
+
+DEPTHS = (0, 5, 10, 20, 30, 50, 75, 100)
+
+
+def gaussian(value: float, center: float, width: float) -> float:
+    return math.exp(-((value - center) ** 2) / width)
+
+
+def clamp(value: float, minimum: float, maximum: float) -> float:
+    return min(maximum, max(minimum, value))
+
+
+def generate_city_frame() -> pd.DataFrame:
+    rng = np.random.default_rng(CITY_SEED)
+    timestamps = pd.date_range("2026-08-03", periods=7 * 24, freq="h")
+    rows: list[dict[str, Any]] = []
+
+    for timestamp in timestamps:
+        day_index = int((timestamp - timestamps[0]).days)
+        hour = timestamp.hour
+        weekend = timestamp.dayofweek >= 5
+        evening = gaussian(hour, 20.5, 14.0)
+        lunch = gaussian(hour, 12.5, 10.0)
+        late_night = gaussian(hour if hour < 5 else hour - 24, 1.0, 7.0)
+        activity_curve = 0.10 + evening + 0.30 * lunch + 0.24 * late_night
+        weekend_factor = 1.24 if weekend else 1.0
+
+        storm_strength = 0.0
+        if day_index == 2 and 17 <= hour <= 23:
+            storm_strength = gaussian(hour, 20.0, 6.0)
+        shower_strength = 0.0
+        if day_index == 4 and 14 <= hour <= 18:
+            shower_strength = 0.35 * gaussian(hour, 16.0, 4.0)
+        city_rainfall = 18.0 * storm_strength + 5.0 * shower_strength
+
+        for district_index, district in enumerate(DISTRICTS):
+            event_heat = 8.0 + 28.0 * evening
+            if district["name"] == "星港艺廊" and day_index == 5 and 18 <= hour <= 23:
+                event_heat += 62.0 * gaussian(hour, 21.0, 9.0)
+            event_heat += rng.normal(0, 2.0)
+            event_heat = clamp(event_heat, 0.0, 100.0)
+
+            rainfall = max(0.0, city_rainfall * (0.92 + district_index * 0.025))
+            rain_drag = 1.0 - min(0.46, rainfall / 45.0)
+            event_lift = 1.0 + event_heat / 135.0
+            expected_footfall = (
+                float(district["base"])
+                * activity_curve
+                * weekend_factor
+                * rain_drag
+                * event_lift
+            )
+            footfall = round(max(0, expected_footfall + rng.normal(0, district["base"] * 0.035)))
+
+            transit_weather_lift = 1.0 + min(rainfall / 70.0, 0.22)
+            transit = round(
+                max(
+                    0,
+                    footfall * float(district["transit"]) * transit_weather_lift
+                    + rng.normal(0, 35),
+                )
+            )
+            spending = round(
+                max(
+                    0,
+                    footfall
+                    * float(district["spend"])
+                    * (0.72 + 0.28 * evening)
+                    * (1.0 + event_heat / 360.0)
+                    + rng.normal(0, 8_000),
+                )
+            )
+
+            rows.append(
+                {
+                    "timestamp": timestamp.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "district": district["name"],
+                    "footfall": footfall,
+                    "spending": spending,
+                    "transit": transit,
+                    "rainfall": round(rainfall, 2),
+                    "event_heat": round(event_heat, 2),
+                }
+            )
+
+    return pd.DataFrame(rows, columns=CITY_COLUMNS).sort_values(
+        ["timestamp", "district"], ignore_index=True
+    )
+
+
+def station_definitions() -> list[dict[str, float | str]]:
+    stations: list[dict[str, float | str]] = []
+    for row in range(3):
+        for column in range(4):
+            index = row * 4 + column + 1
+            stations.append(
+                {
+                    "name": f"澄湾-{index:02d}",
+                    "latitude": 29.72 + row * 0.115 + column * 0.012,
+                    "longitude": 122.08 + column * 0.105 + row * 0.018,
+                    "nearshore": 1.0 - column / 3.0,
+                    "exposure": 0.72 + row * 0.12 + column * 0.05,
+                }
+            )
+    return stations
+
+
+def generate_ocean_frame() -> pd.DataFrame:
+    rng = np.random.default_rng(OCEAN_SEED)
+    rows: list[dict[str, Any]] = []
+
+    for month in range(1, 13):
+        seasonal_heat = math.sin((month - 4.0) * 2.0 * math.pi / 12.0)
+        spring_bloom = gaussian(month, 4.0, 1.8)
+        summer_hypoxia = gaussian(month, 8.0, 2.4)
+        storm_runoff = gaussian(month, 6.5, 0.75)
+
+        for station in station_definitions():
+            nearshore = float(station["nearshore"])
+            exposure = float(station["exposure"])
+
+            for depth in DEPTHS:
+                depth_ratio = depth / 100.0
+                surface_influence = math.exp(-depth / 24.0)
+
+                temperature = (
+                    18.7
+                    + 7.3 * seasonal_heat * math.exp(-depth / 52.0)
+                    - 0.047 * depth
+                    + rng.normal(0, 0.28)
+                )
+                salinity = (
+                    31.8
+                    + 1.7 * (1.0 - nearshore)
+                    + 0.010 * depth
+                    - 4.0 * storm_runoff * nearshore * surface_influence
+                    + rng.normal(0, 0.14)
+                )
+                chlorophyll = (
+                    0.85
+                    + 1.55 * nearshore * surface_influence
+                    + 11.5 * spring_bloom * (0.45 + 0.55 * nearshore) * surface_influence
+                    + rng.normal(0, 0.22)
+                )
+                hypoxia_loss = 4.8 * summer_hypoxia * (depth_ratio**1.15) * (0.75 + 0.25 * nearshore)
+                dissolved_oxygen = (
+                    8.9
+                    - 0.105 * max(temperature - 14.0, 0.0)
+                    - 0.017 * depth
+                    - hypoxia_loss
+                    + 0.16 * chlorophyll * surface_influence
+                    + rng.normal(0, 0.18)
+                )
+                turbidity = (
+                    1.6
+                    + 4.8 * nearshore
+                    + 0.012 * depth
+                    + 34.0 * storm_runoff * nearshore * surface_influence
+                    + rng.normal(0, 0.45)
+                )
+                microplastic = (
+                    10.0
+                    + 48.0 * nearshore
+                    + 0.15 * depth
+                    + 142.0 * storm_runoff * nearshore * surface_influence
+                    + rng.normal(0, 4.5)
+                )
+                ph = (
+                    8.18
+                    - 0.0014 * depth
+                    - 0.10 * summer_hypoxia * depth_ratio
+                    - 0.045 * storm_runoff * nearshore
+                    + rng.normal(0, 0.018)
+                )
+
+                temperature = clamp(temperature, 4.0, 31.0)
+                salinity = clamp(salinity, 22.0, 38.0)
+                dissolved_oxygen = clamp(dissolved_oxygen, 0.25, 12.0)
+                chlorophyll = clamp(chlorophyll, 0.12, 26.0)
+                turbidity = clamp(turbidity, 0.3, 90.0)
+                ph = clamp(ph, 7.15, 8.6)
+                microplastic = clamp(microplastic, 0.0, 420.0)
+
+                biodiversity = (
+                    0.88
+                    - 0.028 * abs(temperature - 18.0)
+                    - 0.16 * max(0.0, 3.2 - dissolved_oxygen) / 3.2
+                    - 0.08 * turbidity / 45.0
+                    - 0.06 * microplastic / 220.0
+                    + rng.normal(0, 0.018)
+                )
+                biodiversity = clamp(biodiversity, 0.08, 0.96)
+
+                current_speed = clamp(
+                    0.20
+                    + 0.21 * (1.0 - nearshore)
+                    + 0.13 * exposure
+                    + 0.07 * math.sin(month * math.pi / 6.0)
+                    + rng.normal(0, 0.025),
+                    0.05,
+                    1.2,
+                )
+                current_direction = (
+                    38.0
+                    + month * 16.0
+                    + nearshore * 22.0
+                    + exposure * 11.0
+                    + rng.normal(0, 7.0)
+                ) % 360.0
+
+                rows.append(
+                    {
+                        "month": month,
+                        "station": station["name"],
+                        "latitude": round(float(station["latitude"]), 4),
+                        "longitude": round(float(station["longitude"]), 4),
+                        "depth_m": depth,
+                        "temperature_c": round(temperature, 2),
+                        "salinity_psu": round(salinity, 2),
+                        "dissolved_oxygen_mg_l": round(dissolved_oxygen, 2),
+                        "chlorophyll_ug_l": round(chlorophyll, 2),
+                        "turbidity_ntu": round(turbidity, 2),
+                        "ph": round(ph, 3),
+                        "biodiversity_index": round(biodiversity, 3),
+                        "microplastic_items_m3": round(microplastic, 2),
+                        "current_speed_m_s": round(current_speed, 3),
+                        "current_direction_deg": round(current_direction, 2),
+                    }
+                )
+
+    return pd.DataFrame(rows, columns=OCEAN_COLUMNS).sort_values(
+        ["month", "station", "depth_m"], ignore_index=True
+    )
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def write_demo_data(
+    output_root: Path,
+    demo_name: str,
+    frame: pd.DataFrame,
+    metadata: dict[str, Any],
+) -> None:
+    directory = output_root / demo_name
+    directory.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(directory / "data.csv", index=False, lineterminator="\n")
+    write_json(directory / "metadata.json", metadata)
+
+
+def generate_all(output_root: Path) -> None:
+    city = generate_city_frame()
+    ocean = generate_ocean_frame()
+
+    write_demo_data(
+        output_root,
+        "urban-night-pulse",
+        city,
+        {
+            "title": "城市夜间脉冲",
+            "synthetic": True,
+            "row_count": len(city),
+            "primary_key": ["timestamp", "district"],
+            "fields": CITY_COLUMNS,
+            "story": "七天夜间活动、降雨、客流、消费与交通的联动。",
+        },
+    )
+    write_demo_data(
+        output_root,
+        "coastal-ecology",
+        ocean,
+        {
+            "title": "近海生态剖面",
+            "synthetic": True,
+            "row_count": len(ocean),
+            "primary_key": ["month", "station", "depth_m"],
+            "fields": OCEAN_COLUMNS,
+            "events": ["spring_algal_bloom", "summer_hypoxia", "storm_runoff"],
+            "story": "十二个月近海水体的季节变化与三类连续生态事件。",
+        },
+    )
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="生成公网安全版固定演示数据")
+    parser.add_argument(
+        "--output-root",
+        type=Path,
+        default=DEFAULT_OUTPUT_ROOT,
+        help="演示目录根路径，默认写入仓库 demo 目录",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    generate_all(args.output_root.resolve())
+    print(f"Showcase data generated at: {args.output_root.resolve()}")
+
+
+if __name__ == "__main__":
+    main()

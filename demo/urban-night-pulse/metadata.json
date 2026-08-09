@@ -1,0 +1,19 @@
+{
+  "title": "城市夜间脉冲",
+  "synthetic": true,
+  "row_count": 1008,
+  "primary_key": [
+    "timestamp",
+    "district"
+  ],
+  "fields": [
+    "timestamp",
+    "district",
+    "footfall",
+    "spending",
+    "transit",
+    "rainfall",
+    "event_heat"
+  ],
+  "story": "七天夜间活动、降雨、客流、消费与交通的联动。"
+}

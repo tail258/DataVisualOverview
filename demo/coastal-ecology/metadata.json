@@ -1,0 +1,33 @@
+{
+  "title": "近海生态剖面",
+  "synthetic": true,
+  "row_count": 1152,
+  "primary_key": [
+    "month",
+    "station",
+    "depth_m"
+  ],
+  "fields": [
+    "month",
+    "station",
+    "latitude",
+    "longitude",
+    "depth_m",
+    "temperature_c",
+    "salinity_psu",
+    "dissolved_oxygen_mg_l",
+    "chlorophyll_ug_l",
+    "turbidity_ntu",
+    "ph",
+    "biodiversity_index",
+    "microplastic_items_m3",
+    "current_speed_m_s",
+    "current_direction_deg"
+  ],
+  "events": [
+    "spring_algal_bloom",
+    "summer_hypoxia",
+    "storm_runoff"
+  ],
+  "story": "十二个月近海水体的季节变化与三类连续生态事件。"
+}
