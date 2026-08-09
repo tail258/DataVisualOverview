@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import math
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +55,171 @@ DISTRICTS = (
 )
 
 DEPTHS = (0, 5, 10, 20, 30, 50, 75, 100)
+
+CITY_TEMPLATE = '''from __future__ import annotations
+
+import base64
+import io
+import zlib
+
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+
+DATA = "__DATA__"
+FRAME = pd.read_csv(
+    io.StringIO(zlib.decompress(base64.b64decode(DATA)).decode("utf-8")),
+    parse_dates=["timestamp"],
+)
+
+POSITIONS = {
+    "星港艺廊": (1.6, 4.6),
+    "旧城坊": (3.7, 5.3),
+    "潮汐码头": (5.8, 4.2),
+    "中央绿轴": (2.5, 2.6),
+    "云桥商圈": (4.7, 2.4),
+    "镜湖学城": (6.4, 1.5),
+}
+
+
+def render(params):
+    time_index = max(0, min(167, int(params["time_index"])))
+    district_count = max(2, min(6, int(params["district_count"])))
+    timestamps = sorted(FRAME["timestamp"].unique())
+    selected_time = timestamps[time_index]
+
+    current = FRAME[FRAME["timestamp"] == selected_time].nlargest(
+        district_count, "footfall"
+    ).copy()
+    current["x"] = current["district"].map(lambda name: POSITIONS[name][0])
+    current["y"] = current["district"].map(lambda name: POSITIONS[name][1])
+    largest = max(float(current["footfall"].max()), 1.0)
+    current["bubble_size"] = 24 + current["footfall"] / largest * 54
+
+    trend = FRAME.groupby("timestamp", as_index=False).agg(
+        footfall=("footfall", "sum"),
+        rainfall=("rainfall", "mean"),
+    )
+    selected_total = float(trend.loc[trend["timestamp"] == selected_time, "footfall"].iloc[0])
+
+    figure = make_subplots(
+        rows=1,
+        cols=2,
+        column_widths=[0.54, 0.46],
+        horizontal_spacing=0.09,
+        subplot_titles=("街区实时脉冲", "七日客流轨迹"),
+    )
+
+    for x0, y0, x1, y1 in (
+        (0.6, 4.1, 6.9, 1.3),
+        (1.0, 1.4, 6.7, 5.5),
+        (0.8, 3.0, 6.8, 3.0),
+        (3.1, 0.8, 3.8, 5.8),
+    ):
+        figure.add_shape(
+            type="line",
+            x0=x0,
+            y0=y0,
+            x1=x1,
+            y1=y1,
+            line={"color": "rgba(62, 86, 120, 0.16)", "width": 10},
+            row=1,
+            col=1,
+        )
+
+    figure.add_trace(
+        go.Scatter(
+            x=current["x"],
+            y=current["y"],
+            mode="markers+text",
+            text=current["district"],
+            textposition="top center",
+            customdata=current[["district", "footfall", "spending", "transit", "rainfall", "event_heat"]],
+            marker={
+                "size": current["bubble_size"],
+                "color": current["event_heat"],
+                "colorscale": [[0, "#94B8C8"], [0.45, "#4D7FA1"], [1, "#E47A5A"]],
+                "cmin": 0,
+                "cmax": 100,
+                "opacity": 0.86,
+                "line": {"color": "rgba(255,255,255,0.92)", "width": 2},
+                "colorbar": {"title": "活动热度", "x": 0.47, "thickness": 10},
+            },
+            hovertemplate=(
+                "<b>%{customdata[0]}</b><br>"
+                "客流 %{customdata[1]:,.0f} 人<br>"
+                "消费 ¥%{customdata[2]:,.0f}<br>"
+                "交通到达 %{customdata[3]:,.0f}<br>"
+                "降雨 %{customdata[4]:.1f} mm<br>"
+                "活动热度 %{customdata[5]:.0f}<extra></extra>"
+            ),
+            showlegend=False,
+        ),
+        row=1,
+        col=1,
+    )
+
+    figure.add_trace(
+        go.Scatter(
+            x=trend["timestamp"],
+            y=trend["footfall"],
+            mode="lines",
+            line={"color": "#315D7B", "width": 3, "shape": "spline"},
+            fill="tozeroy",
+            fillcolor="rgba(77,127,161,0.13)",
+            hovertemplate="%{x|%m-%d %H:%M}<br>全城客流 %{y:,.0f}<extra></extra>",
+            showlegend=False,
+        ),
+        row=1,
+        col=2,
+    )
+    figure.add_trace(
+        go.Scatter(
+            x=[selected_time],
+            y=[selected_total],
+            mode="markers",
+            marker={"size": 15, "color": "#E47A5A", "line": {"color": "white", "width": 3}},
+            hovertemplate="当前时刻<br>%{y:,.0f} 人<extra></extra>",
+            showlegend=False,
+        ),
+        row=1,
+        col=2,
+    )
+
+    selected_label = pd.Timestamp(selected_time).strftime("%m 月 %d 日 %H:00")
+    average_rain = float(current["rainfall"].mean())
+    weather_label = "降雨中" if average_rain >= 1 else "无明显降雨"
+    figure.update_xaxes(visible=False, range=[0, 7.3], row=1, col=1)
+    figure.update_yaxes(visible=False, range=[0.5, 6.1], row=1, col=1)
+    figure.update_xaxes(title="时间", showgrid=False, row=1, col=2)
+    figure.update_yaxes(title="全城客流", gridcolor="rgba(49,93,123,0.10)", row=1, col=2)
+    figure.update_layout(
+        title={
+            "text": f"城市夜间脉冲｜{selected_label}<br><sup>{weather_label} · 展示客流最高的 {district_count} 个街区</sup>",
+            "x": 0.04,
+            "xanchor": "left",
+        },
+        height=680,
+        paper_bgcolor="#F4F7FA",
+        plot_bgcolor="#F4F7FA",
+        font={"family": "Microsoft YaHei, sans-serif", "color": "#213547"},
+        margin={"l": 34, "r": 34, "t": 105, "b": 62},
+        annotations=[
+            *list(figure.layout.annotations),
+            {
+                "text": "虚构合成数据 · 固定审核模板 · 不代表真实城市",
+                "xref": "paper",
+                "yref": "paper",
+                "x": 0,
+                "y": -0.11,
+                "showarrow": False,
+                "font": {"size": 12, "color": "#60758A"},
+            },
+        ],
+    )
+    return figure
+'''
 
 
 def gaussian(value: float, center: float, width: float) -> float:
@@ -293,6 +460,12 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
     )
 
 
+def embed_csv(template: str, frame: pd.DataFrame) -> str:
+    csv_bytes = frame.to_csv(index=False, lineterminator="\n").encode("utf-8")
+    encoded = base64.b64encode(zlib.compress(csv_bytes, level=9)).decode("ascii")
+    return template.replace("__DATA__", encoded)
+
+
 def write_demo_data(
     output_root: Path,
     demo_name: str,
@@ -321,6 +494,32 @@ def generate_all(output_root: Path) -> None:
             "fields": CITY_COLUMNS,
             "story": "七天夜间活动、降雨、客流、消费与交通的联动。",
         },
+    )
+    city_directory = output_root / "urban-night-pulse"
+    (city_directory / "code.py").write_text(
+        embed_csv(CITY_TEMPLATE, city),
+        encoding="utf-8",
+    )
+    write_json(
+        city_directory / "parameters.json",
+        [
+            {
+                "name": "time_index",
+                "label": "时间",
+                "min_value": 0,
+                "max_value": 167,
+                "step": 1,
+                "default_value": 140,
+            },
+            {
+                "name": "district_count",
+                "label": "显示街区数量",
+                "min_value": 2,
+                "max_value": 6,
+                "step": 1,
+                "default_value": 6,
+            },
+        ],
     )
     write_demo_data(
         output_root,

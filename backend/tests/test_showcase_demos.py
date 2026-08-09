@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.renderer import render_project_code
+
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATOR_PATH = ROOT / "scripts" / "generate_showcase_data.py"
@@ -45,6 +47,14 @@ def load_generator():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_demo(demo_name: str) -> tuple[str, dict[str, float]]:
+    directory = ROOT / "demo" / demo_name
+    code = (directory / "code.py").read_text(encoding="utf-8")
+    parameters = json.loads((directory / "parameters.json").read_text(encoding="utf-8"))
+    defaults = {item["name"]: item["default_value"] for item in parameters}
+    return code, defaults
 
 
 def test_generated_showcase_data_is_deterministic(tmp_path: Path):
@@ -117,3 +127,21 @@ def test_generated_ocean_data_contract(tmp_path: Path):
     assert metadata["synthetic"] is True
     assert metadata["row_count"] == 1152
     assert metadata["events"] == ["spring_algal_bloom", "summer_hypoxia", "storm_runoff"]
+
+
+def test_urban_template_renders_and_responds_to_parameters():
+    code, defaults = load_demo("urban-night-pulse")
+
+    first = render_project_code(code, defaults)
+    changed = render_project_code(
+        code,
+        {"time_index": 150, "district_count": 3},
+    )
+
+    assert first.error is None
+    assert first.html is not None
+    assert "plotly" in first.html.lower()
+    assert "\\u865a\\u6784\\u5408\\u6210\\u6570\\u636e" in first.html
+    assert changed.error is None
+    assert changed.html is not None
+    assert first.html != changed.html

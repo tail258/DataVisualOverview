@@ -1,0 +1,18 @@
+[
+  {
+    "name": "time_index",
+    "label": "时间",
+    "min_value": 0,
+    "max_value": 167,
+    "step": 1,
+    "default_value": 140
+  },
+  {
+    "name": "district_count",
+    "label": "显示街区数量",
+    "min_value": 2,
+    "max_value": 6,
+    "step": 1,
+    "default_value": 6
+  }
+]
