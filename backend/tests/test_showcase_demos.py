@@ -145,3 +145,26 @@ def test_urban_template_renders_and_responds_to_parameters():
     assert changed.error is None
     assert changed.html is not None
     assert first.html != changed.html
+
+
+def test_coastal_template_renders_and_responds_to_parameters():
+    code, defaults = load_demo("coastal-ecology")
+
+    first = render_project_code(code, defaults)
+    changed = render_project_code(
+        code,
+        {
+            "month_index": 8,
+            "max_depth": 50,
+            "risk_threshold": 45,
+            "current_scale": 1.5,
+        },
+    )
+
+    assert first.error is None
+    assert first.html is not None
+    assert "plotly" in first.html.lower()
+    assert "\\u865a\\u6784\\u5408\\u6210\\u6570\\u636e" in first.html
+    assert changed.error is None
+    assert changed.html is not None
+    assert first.html != changed.html

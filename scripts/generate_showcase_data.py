@@ -221,6 +221,244 @@ def render(params):
     return figure
 '''
 
+OCEAN_TEMPLATE = '''from __future__ import annotations
+
+import base64
+import io
+import math
+import zlib
+
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+
+DATA = "__DATA__"
+FRAME = pd.read_csv(
+    io.StringIO(zlib.decompress(base64.b64decode(DATA)).decode("utf-8"))
+)
+
+
+def calculate_risk(frame):
+    oxygen = ((5.0 - frame["dissolved_oxygen_mg_l"]) / 5.0).clip(0, 1) * 45
+    bloom = ((frame["chlorophyll_ug_l"] - 3.0) / 12.0).clip(0, 1) * 20
+    turbidity = ((frame["turbidity_ntu"] - 5.0) / 35.0).clip(0, 1) * 15
+    microplastic = ((frame["microplastic_items_m3"] - 40.0) / 150.0).clip(0, 1) * 15
+    acidity = ((frame["ph"] - 8.1).abs() / 0.5).clip(0, 1) * 5
+    return (oxygen + bloom + turbidity + microplastic + acidity).clip(0, 100)
+
+
+def normalize(values):
+    span = float(values.max() - values.min())
+    if span <= 0:
+        return values * 0 + 0.5
+    return (values - values.min()) / span
+
+
+def render(params):
+    month_index = max(1, min(12, int(params["month_index"])))
+    max_depth = max(5, min(100, float(params["max_depth"])))
+    risk_threshold = max(20, min(80, float(params["risk_threshold"])))
+    current_scale = max(0.0, min(2.0, float(params["current_scale"])))
+
+    view = FRAME[(FRAME["month"] == month_index) & (FRAME["depth_m"] <= max_depth)].copy()
+    view["risk"] = calculate_risk(view)
+    view["plot_depth"] = -view["depth_m"]
+
+    threshold_position = risk_threshold / 100.0
+    colorscale = [
+        [0.0, "#1D5770"],
+        [max(0.01, threshold_position - 0.01), "#82C8C4"],
+        [threshold_position, "#F0B86B"],
+        [1.0, "#C7524A"],
+    ]
+
+    figure = make_subplots(
+        rows=2,
+        cols=2,
+        specs=[
+            [{"type": "scene", "rowspan": 2}, {"type": "xy"}],
+            [None, {"type": "heatmap"}],
+        ],
+        column_widths=[0.58, 0.42],
+        row_heights=[0.46, 0.54],
+        horizontal_spacing=0.08,
+        vertical_spacing=0.14,
+        subplot_titles=("三维海域剖面", "指标随深度变化", "生态风险矩阵"),
+    )
+
+    figure.add_trace(
+        go.Scatter3d(
+            x=view["longitude"],
+            y=view["latitude"],
+            z=view["plot_depth"],
+            mode="markers",
+            customdata=view[[
+                "station",
+                "depth_m",
+                "temperature_c",
+                "dissolved_oxygen_mg_l",
+                "chlorophyll_ug_l",
+                "turbidity_ntu",
+                "biodiversity_index",
+                "microplastic_items_m3",
+                "risk",
+            ]],
+            marker={
+                "size": 4.5 + view["chlorophyll_ug_l"].clip(upper=15) * 0.45,
+                "color": view["risk"],
+                "colorscale": colorscale,
+                "cmin": 0,
+                "cmax": 100,
+                "opacity": 0.82,
+                "line": {"color": "rgba(230,247,250,0.48)", "width": 0.6},
+                "colorbar": {"title": "风险", "x": 0.49, "thickness": 10, "len": 0.7},
+            },
+            hovertemplate=(
+                "<b>%{customdata[0]}</b> · %{customdata[1]:.0f} m<br>"
+                "水温 %{customdata[2]:.1f} °C<br>"
+                "溶氧 %{customdata[3]:.2f} mg/L<br>"
+                "叶绿素 %{customdata[4]:.2f} μg/L<br>"
+                "浊度 %{customdata[5]:.1f} NTU<br>"
+                "多样性 %{customdata[6]:.2f}<br>"
+                "微塑料 %{customdata[7]:.0f} items/m³<br>"
+                "综合风险 %{customdata[8]:.0f}<extra></extra>"
+            ),
+            showlegend=False,
+        ),
+        row=1,
+        col=1,
+    )
+
+    surface = view[view["depth_m"] == view["depth_m"].min()].copy()
+    angles = surface["current_direction_deg"].map(math.radians)
+    if current_scale > 0:
+        figure.add_trace(
+            go.Cone(
+                x=surface["longitude"],
+                y=surface["latitude"],
+                z=[1.5] * len(surface),
+                u=surface["current_speed_m_s"] * angles.map(math.cos) * current_scale,
+                v=surface["current_speed_m_s"] * angles.map(math.sin) * current_scale,
+                w=[0.0] * len(surface),
+                anchor="tail",
+                colorscale=[[0, "#B7E7EA"], [1, "#EDF7C5"]],
+                showscale=False,
+                sizemode="absolute",
+                sizeref=0.17,
+                hovertemplate="洋流向量<extra></extra>",
+                name="洋流",
+            ),
+            row=1,
+            col=1,
+        )
+
+    profile = view.groupby("depth_m", as_index=False).agg(
+        temperature_c=("temperature_c", "mean"),
+        dissolved_oxygen_mg_l=("dissolved_oxygen_mg_l", "mean"),
+        chlorophyll_ug_l=("chlorophyll_ug_l", "mean"),
+    )
+    for field, label, color in (
+        ("temperature_c", "水温", "#F2A65A"),
+        ("dissolved_oxygen_mg_l", "溶氧", "#77C9D4"),
+        ("chlorophyll_ug_l", "叶绿素", "#A7D17C"),
+    ):
+        figure.add_trace(
+            go.Scatter(
+                x=normalize(profile[field]),
+                y=-profile["depth_m"],
+                mode="lines+markers",
+                name=label,
+                customdata=profile[field],
+                line={"color": color, "width": 2.5, "shape": "spline"},
+                marker={"size": 7},
+                hovertemplate=f"{label} %{{customdata:.2f}}<br>深度 %{{y:.0f}} m<extra></extra>",
+            ),
+            row=1,
+            col=2,
+        )
+
+    matrix = view.pivot_table(
+        index="station",
+        columns="depth_m",
+        values="risk",
+        aggfunc="mean",
+    )
+    figure.add_trace(
+        go.Heatmap(
+            z=matrix.values,
+            x=[f"{value:g}m" for value in matrix.columns],
+            y=matrix.index,
+            zmin=0,
+            zmax=100,
+            colorscale=colorscale,
+            showscale=False,
+            hovertemplate="%{y} · %{x}<br>风险 %{z:.0f}<extra></extra>",
+        ),
+        row=2,
+        col=2,
+    )
+
+    events = []
+    if month_index in {3, 4, 5}:
+        events.append("春季藻华")
+    if month_index in {7, 8, 9}:
+        events.append("夏季缺氧")
+    if month_index in {6, 7}:
+        events.append("暴雨径流")
+    event_label = "、".join(events) if events else "季节基线"
+    high_risk = int((view["risk"] >= risk_threshold).sum())
+
+    figure.update_xaxes(
+        title="归一化指标",
+        range=[-0.05, 1.05],
+        gridcolor="rgba(190,225,232,0.13)",
+        row=1,
+        col=2,
+    )
+    figure.update_yaxes(title="深度（m）", gridcolor="rgba(190,225,232,0.13)", row=1, col=2)
+    figure.update_xaxes(title="深度层", row=2, col=2)
+    figure.update_yaxes(title="观测站", row=2, col=2)
+    figure.update_layout(
+        title={
+            "text": (
+                f"近海生态剖面｜{month_index} 月 · {event_label}<br>"
+                f"<sup>最大深度 {max_depth:g} m · 风险阈值 {risk_threshold:g} · "
+                f"高风险观测点 {high_risk}</sup>"
+            ),
+            "x": 0.035,
+            "xanchor": "left",
+        },
+        height=790,
+        paper_bgcolor="#102B38",
+        plot_bgcolor="#102B38",
+        font={"family": "Microsoft YaHei, sans-serif", "color": "#DCEEF1"},
+        legend={"orientation": "h", "x": 0.64, "y": 0.98, "bgcolor": "rgba(0,0,0,0)"},
+        margin={"l": 38, "r": 34, "t": 108, "b": 58},
+        scene={
+            "xaxis": {"title": "经度", "backgroundcolor": "#143846", "gridcolor": "#315868"},
+            "yaxis": {"title": "纬度", "backgroundcolor": "#143846", "gridcolor": "#315868"},
+            "zaxis": {"title": "深度（m）", "backgroundcolor": "#0E2530", "gridcolor": "#315868"},
+            "camera": {"eye": {"x": 1.45, "y": 1.55, "z": 0.9}},
+            "aspectmode": "manual",
+            "aspectratio": {"x": 1.25, "y": 0.9, "z": 0.95},
+        },
+        annotations=[
+            *list(figure.layout.annotations),
+            {
+                "text": "虚构合成数据 · 固定审核模板 · 不代表真实海域观测",
+                "xref": "paper",
+                "yref": "paper",
+                "x": 0,
+                "y": -0.075,
+                "showarrow": False,
+                "font": {"size": 12, "color": "#8CB1BC"},
+            },
+        ],
+    )
+    return figure
+'''
+
 
 def gaussian(value: float, center: float, width: float) -> float:
     return math.exp(-((value - center) ** 2) / width)
@@ -453,7 +691,7 @@ def generate_ocean_frame() -> pd.DataFrame:
     )
 
 
-def write_json(path: Path, payload: dict[str, Any]) -> None:
+def write_json(path: Path, payload: Any) -> None:
     path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -534,6 +772,48 @@ def generate_all(output_root: Path) -> None:
             "events": ["spring_algal_bloom", "summer_hypoxia", "storm_runoff"],
             "story": "十二个月近海水体的季节变化与三类连续生态事件。",
         },
+    )
+    ocean_directory = output_root / "coastal-ecology"
+    (ocean_directory / "code.py").write_text(
+        embed_csv(OCEAN_TEMPLATE, ocean),
+        encoding="utf-8",
+    )
+    write_json(
+        ocean_directory / "parameters.json",
+        [
+            {
+                "name": "month_index",
+                "label": "月份",
+                "min_value": 1,
+                "max_value": 12,
+                "step": 1,
+                "default_value": 8,
+            },
+            {
+                "name": "max_depth",
+                "label": "最大深度（m）",
+                "min_value": 5,
+                "max_value": 100,
+                "step": 5,
+                "default_value": 100,
+            },
+            {
+                "name": "risk_threshold",
+                "label": "风险阈值",
+                "min_value": 20,
+                "max_value": 80,
+                "step": 5,
+                "default_value": 55,
+            },
+            {
+                "name": "current_scale",
+                "label": "洋流显示强度",
+                "min_value": 0,
+                "max_value": 2,
+                "step": 0.1,
+                "default_value": 1,
+            },
+        ],
     )
 
 
