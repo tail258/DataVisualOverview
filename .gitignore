@@ -1,0 +1,16 @@
+.venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/data/
+backend/static/
+docs/superpowers/
+.obsidian/
+frontend/node_modules/
+frontend/test-results/
+frontend/playwright-report/
+frontend/.react-doctor-report.json
+*.tsbuildinfo
