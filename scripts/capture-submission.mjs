@@ -8,7 +8,7 @@ const baseUrl = "http://127.0.0.1:8000";
 const assetsDir = path.join(root, "docs", "assets");
 const submissionDir = path.join(root, "submission");
 const videoTmpDir = path.join(submissionDir, ".capture-tmp");
-const workspaceTitle = "离线演示｜销售趋势实验";
+const workspaceTitle = "公网演示｜城市夜间脉冲";
 
 fs.mkdirSync(assetsDir, { recursive: true });
 fs.mkdirSync(submissionDir, { recursive: true });

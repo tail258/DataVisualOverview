@@ -6,10 +6,6 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 $demos = @(
     @{
-        Directory = "sales-trend"
-        TitlePoints = @(0x79bb, 0x7ebf, 0x6f14, 0x793a, 0xff5c, 0x9500, 0x552e, 0x8d8b, 0x52bf, 0x5b9e, 0x9a8c)
-    },
-    @{
         Directory = "urban-night-pulse"
         TitlePoints = @(0x516c, 0x7f51, 0x6f14, 0x793a, 0xff5c, 0x57ce, 0x5e02, 0x591c, 0x95f4, 0x8109, 0x51b2)
     },
@@ -34,7 +30,7 @@ catch {
 foreach ($demo in $demos) {
     $title = -join ($demo.TitlePoints | ForEach-Object { [char]$_ })
     if ($existingTitles -contains $title) {
-        Write-Host "Offline demo already exists: $title"
+        Write-Host "Public demo already exists: $title"
         continue
     }
 
@@ -50,10 +46,10 @@ foreach ($demo in $demos) {
         $responseBytes = $webClient.UploadData($apiBase, "POST", $utf8.GetBytes($payload))
         $created = $utf8.GetString($responseBytes) | ConvertFrom-Json
         $existingTitles += $title
-        Write-Host "Offline demo created: $title ($($created.id))"
+        Write-Host "Public demo created: $title ($($created.id))"
     }
     catch {
-        Write-Error "Failed to create offline demo ${title}: $($_.Exception.Message)"
+        Write-Error "Failed to create public demo ${title}: $($_.Exception.Message)"
         exit 1
     }
 }

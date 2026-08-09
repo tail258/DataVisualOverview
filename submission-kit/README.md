@@ -16,7 +16,7 @@
 | 封面图 | `docs/assets/home.png` |
 | 作品快照 1 | `docs/assets/home.png` |
 | 作品快照 2 | `docs/assets/workspace.png` |
-| 备用演示视频 | `submission/demo-fallback.webm`，平台有视频入口时再上传 |
+| 备用演示视频 | 可选；运行 `scripts/capture-submission.mjs` 重新录制公网演示后再上传 |
 
 省份、城市、职业、年龄和邮箱属于个人信息，请你在报名页面自行填写，不放入公开仓库。
 
@@ -77,7 +77,7 @@ git diff --cached --name-only
 - 不应出现 `backend/data/`；
 - 不应出现 `backend/static/`；
 - 不应出现 `__pycache__/`；
-- 应出现 `README.md`、`LICENSE`、`frontend/`、`backend/app/`、`demo/`、`docs/assets/`、`submission/` 和 `submission-kit/`。
+- 应出现 `README.md`、`LICENSE`、`frontend/`、`backend/app/`、`demo/`、`docs/assets/` 和 `submission-kit/`。
 
 确认无误后创建首次提交：
 
@@ -105,12 +105,9 @@ git push -u origin main
 1. 仓库显示为 Public；
 2. 根目录 README 自动显示；
 3. 首页和工作台两张图片可见；
-4. `submission/demo-fallback.webm` 可以打开或下载；
-5. `LICENSE` 可见；
-6. `.env`、本地项目数据和私人笔记不可见；
-7. “Code”按钮复制出的 HTTPS 地址可以在新目录克隆。
-
-备用视频约 2.7 MB，不需要 Git LFS。GitHub 对普通 Git 对象强制限制为 100 MB，本视频低于限制。
+4. `LICENSE` 可见；
+5. `.env`、本地项目数据和私人笔记不可见；
+6. “Code”按钮复制出的 HTTPS 地址可以在新目录克隆。
 
 ## 第六步：填写比赛报名表
 
@@ -119,8 +116,9 @@ git push -u origin main
 3. 上传 [`02-项目运行说明.md`](02-项目运行说明.md)；
 4. 上传 `docs/assets/home.png` 作为封面和第一张快照；
 5. 上传 `docs/assets/workspace.png` 作为第二张快照；
-6. 根据页面要求填写个人信息；
-7. 提交前再打开一次作品链接，确认不是 `404` 或 Private 仓库页面。
+6. 如果平台需要视频，先重新运行截图录制脚本生成公网演示视频；
+7. 根据页面要求填写个人信息；
+8. 提交前再打开一次作品链接，确认不是 `404` 或 Private 仓库页面。
 
 ## 常见问题
 
@@ -152,7 +150,7 @@ docs/assets/workspace.png
 
 ### 评委无法在线操作
 
-这是当前提交方案的明确边界：GitHub 链接用于源码和材料展示，不代表在线运行。评委可以查看截图、视频、源码和运行说明，在可信的本地环境启动完整应用。
+GitHub 链接用于源码和材料展示；部署完成后，报名表应优先填写实际公网应用链接。评委也可以查看截图、源码和运行说明，在可信的本地环境启动完整应用。
 
 ## 相关文件
 

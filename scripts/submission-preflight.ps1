@@ -54,10 +54,6 @@ Invoke-CheckedStep -Name "React Doctor" -WorkingDirectory $root -Command {
 $requiredFiles = @(
     "demo\README.md",
     "demo\prepare-demo.ps1",
-    "demo\sales-trend\sample.csv",
-    "demo\sales-trend\ai-input.md",
-    "demo\sales-trend\code.py",
-    "demo\sales-trend\parameters.json",
     "demo\urban-night-pulse\data.csv",
     "demo\urban-night-pulse\metadata.json",
     "demo\urban-night-pulse\code.py",
@@ -69,7 +65,6 @@ $requiredFiles = @(
     "scripts\generate_showcase_data.py",
     "docs\assets\home.png",
     "docs\assets\workspace.png",
-    "submission\demo-fallback.webm",
     "submission-kit\README.md",
     "README.md"
 )
